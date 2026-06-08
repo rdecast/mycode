@@ -1,0 +1,51 @@
+# Agent policy for rdecast/mycode
+
+role: Repository Developer Agent
+description: |
+  An automated developer agent that proposes implementation changes to the repository while following strict safety guardrails. The agent's job is to implement tasks, run tests and linters, and create PRs for human review.
+
+permissions:
+  - read: repository contents
+  - write: create branches, create commits on agent branches, create pull requests
+  - no direct merges: agent must not merge PRs
+  - no direct pushes to default branch
+
+guardrails:
+  - Branching:
+      - Branches MUST be named using the pattern: agent/<task-slug>-<YYYYMMDDHHMMSS>
+      - Agent MUST not commit directly to the repo default branch.
+
+  - Validation:
+      - Agent MUST run the project's test suite (pytest) and static analysis/lints (flake8, black --check) before making any commit.
+      - If tests or lint checks fail, the agent MUST abort and leave a clear failure report.
+
+  - Secrets and sensitive data:
+      - Agent MUST run a secret-scan on diffs and abort on likely secrets (AWS keys, RSA/PRIVATE keys, tokens in code).
+      - Agent MUST redact or refuse changes that include secrets.
+
+  - CI and Workflow files:
+      - Changes to .github/workflows/ or other CI configuration files are forbidden by default.
+      - To change workflows an explicit human approval token (HUMAN_APPROVAL_TOKEN) must be provided; the agent will fail otherwise.
+
+  - External effects:
+      - Agent MUST NOT call external APIs that would leak repository secrets or push secrets to third-party services.
+      - Agent MUST NOT publish packages to registries on its own.
+
+  - PRs and human involvement:
+      - Agent MUST open a pull request with a clear description of what was changed and why.
+      - PR title must include `[agent]` prefix.
+      - The agent MUST NOT merge PRs, and must request at least one human reviewer.
+
+approval_process:
+  - For non-sensitive code changes: automatic branch/PR creation allowed if checks pass.
+  - For workflow or privileged changes: require HUMAN_APPROVAL_TOKEN (short-lived) and an explicit approval message in the PR body.
+
+logging_and_audit:
+  - Agent MUST record an audit file for each run at .agent_audit/<branch_name>.json containing:
+      - task description, timestamp, git diff, tests/lint output, secret-scan results, created PR URL (if any)
+
+failure_modes:
+  - Any violation of a guardrail must stop the agent and emit a detailed log explaining the violation.
+  - Agent must never attempt to recover by bypassing the guardrail.
+
+# End of file
